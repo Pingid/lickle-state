@@ -1,6 +1,6 @@
 {
   "name": "@lickle/state",
-  "version": "0.0.1",
+  "version": "0.0.2-dev.1",
   "description": "A tiny, type-safe reactive state library",
   "author": "Dan Beaven <dm.beaven@gmail.com>",
   "repository": {
@@ -27,13 +27,21 @@
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"
     },
-    "./storage": {
-      "types": "./dist/storage/index.d.ts",
-      "import": "./dist/storage/index.js"
+    "./persist": {
+      "types": "./dist/persist/index.d.ts",
+      "import": "./dist/persist/index.js"
     },
     "./signal": {
       "types": "./dist/signal/index.d.ts",
       "import": "./dist/signal/index.js"
+    },
+    "./replica": {
+      "types": "./dist/replica/index.d.ts",
+      "import": "./dist/replica/index.js"
+    },
+    "./transport": {
+      "types": "./dist/transport/index.d.ts",
+      "import": "./dist/transport/index.js"
     }
   },
   "files": [

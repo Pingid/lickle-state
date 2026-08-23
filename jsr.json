@@ -6,7 +6,9 @@
     ".": "./src/index.ts",
     "./atom": "./src/atom/index.ts",
     "./react": "./src/react/index.ts",
-    "./storage": "./src/storage/index.ts",
-    "./signal": "./src/signal/index.ts"
+    "./persist": "./src/persist/index.ts",
+    "./signal": "./src/signal/index.ts",
+    "./replica": "./src/replica/index.ts",
+    "./transport": "./src/transport/index.ts"
   }
 }

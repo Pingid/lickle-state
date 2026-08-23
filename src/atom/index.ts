@@ -35,8 +35,8 @@
  * ```
  */
 
-import type { AsyncStorage, SyncStorage } from '../storage/index.ts'
 import type { KeyReadable, KeyWritable, Reactive, Readable, TypeMap, Writable } from '../primitives.ts'
+import type { AsyncStorage, SyncStorage } from '../persist/index.ts'
 
 /**
  * A readable, reactive atom — can be read and subscribed to.
@@ -210,10 +210,7 @@ export const select = <A, B>(
  *
  * @group Effects
  */
-export const effect = <A extends Reactive>(
-  reactive: A,
-  callback: () => (() => void) | void,
-): (() => void) => {
+export const effect = <A extends Reactive>(reactive: A, callback: () => (() => void) | void): (() => void) => {
   let cleanup: (() => void) | void
   const run = () => {
     cleanup?.()
@@ -244,8 +241,7 @@ export const effect = <A extends Reactive>(
  *
  * @group Effects
  */
-export const watch = <A extends Reactive>(reactive: A, callback: () => void): (() => void) =>
-  reactive.sub(callback)
+export const watch = <A extends Reactive>(reactive: A, callback: () => void): (() => void) => reactive.sub(callback)
 
 /**
  * Read-modify-write an atom in a single call.
@@ -341,6 +337,13 @@ export interface KeyedAtom<T extends TypeMap = TypeMap> extends KeyReadable<T>, 
   /** Subscribe to any change; callback receives the changed key and new value. */
   sub(callback: (key: keyof T, value: T[keyof T]) => void): () => void
   delete<K extends keyof T>(key: K): void
+  /**
+   * A plain-object copy of every key currently set. Mirrors the shape accepted
+   * by {@link keyed}'s `init`, so `keyed(other.snapshot())` clones a store.
+   * Used by the replication layer for catch-up; also handy for debugging and
+   * persistence.
+   */
+  snapshot(): Partial<T>
   lc: number
 }
 
@@ -375,7 +378,9 @@ export const keyed = <T extends TypeMap>(init: Partial<T> = {}): KeyedAtom<T> =>
   }
 
   return {
-    get lc() { return lc },
+    get lc() {
+      return lc
+    },
     get: <K extends keyof T>(key: K) => store.get(key) as T[K],
     set: <K extends keyof T>(key: K, value: T[K]) => {
       if (store.get(key) === value) return
@@ -387,17 +392,26 @@ export const keyed = <T extends TypeMap>(init: Partial<T> = {}): KeyedAtom<T> =>
       store.delete(key)
       notify(key, undefined as any)
     },
+    snapshot: () => Object.fromEntries(store) as Partial<T>,
     sub(keyOrCallback: any, maybeCallback?: any) {
       if (typeof keyOrCallback === 'function') {
         const cb = keyOrCallback as (key: keyof T, value: T[keyof T]) => void
-        globalListeners.add(cb); lc++
-        return () => { globalListeners.delete(cb); lc-- }
+        globalListeners.add(cb)
+        lc++
+        return () => {
+          globalListeners.delete(cb)
+          lc--
+        }
       }
       const key = keyOrCallback as keyof T
       const cb = maybeCallback as (value: any) => void
       if (!keyListeners.has(key)) keyListeners.set(key, new Set())
-      keyListeners.get(key)!.add(cb); lc++
-      return () => { keyListeners.get(key)?.delete(cb); lc-- }
+      keyListeners.get(key)!.add(cb)
+      lc++
+      return () => {
+        keyListeners.get(key)?.delete(cb)
+        lc--
+      }
     },
   } as KeyedAtom<T>
 }
@@ -450,7 +464,9 @@ export const deriveAsync = <R, const A extends ReadableAtom<any>[]>(
     inner.set({ ...inner.get(), loading: true, error: null })
     const args = sources.map((s) => s.get()) as any
     fn(...args).then(
-      (value) => { if (v === version) inner.set({ loading: false, error: null, value }) },
+      (value) => {
+        if (v === version) inner.set({ loading: false, error: null, value })
+      },
       (err) => {
         if (v === version)
           inner.set({ loading: false, error: err instanceof Error ? err : new Error(String(err)), value: null })
@@ -499,13 +515,26 @@ const _microtaskScheduler: Scheduler = (cb) => {
 }
 
 const applyBatch = <A extends Reactive>(r: A, scheduler: Scheduler): A => {
-  const origSub = r.sub as any as (callback: () => void) => () => void
-  ;(r as any).sub = (callback: () => void) => {
+  const origSub = r.sub as any as (...args: any[]) => () => void
+  ;(r as any).sub = (...subArgs: any[]) => {
+    // The callback is always last; anything before it (a keyed atom's `key`)
+    // passes straight through to the underlying `sub`.
+    const callback = subArgs[subArgs.length - 1] as (...args: any[]) => void
+    const head = subArgs.slice(0, -1)
     let cancel: (() => void) | null = null
-    const unsub = origSub(() => {
+    // Pending notifications bucketed by the callback's first argument, so a
+    // keyed atom's global subscriber coalesces per key rather than collapsing
+    // writes to *different* keys into one. Callbacks taking 0 or 1 arguments
+    // (plain atoms, per-key subscribers) share a single bucket — for them the
+    // latest notification is the only one that matters.
+    const pending = new Map<unknown, any[]>()
+    const unsub = origSub(...head, (...args: any[]) => {
+      pending.set(args.length > 1 ? args[0] : undefined, args)
       cancel ??= scheduler(() => {
         cancel = null
-        callback()
+        const flush = [...pending.values()]
+        pending.clear()
+        for (const args of flush) callback(...args)
       })
     })
     return () => {
