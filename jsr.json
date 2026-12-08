@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./atom": "./src/atom/index.ts",
     "./react": "./src/react/index.ts",
+    "./solid": "./src/solid/index.ts",
     "./storage": "./src/storage/index.ts",
     "./signal": "./src/signal/index.ts"
   }

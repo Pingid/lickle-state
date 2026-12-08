@@ -1,6 +1,6 @@
 {
   "name": "@lickle/state",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "A tiny, type-safe reactive state library",
   "author": "Dan Beaven <dm.beaven@gmail.com>",
   "repository": {
@@ -26,6 +26,10 @@
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"
+    },
+    "./solid": {
+      "types": "./dist/solid/index.d.ts",
+      "import": "./dist/solid/index.js"
     },
     "./storage": {
       "types": "./dist/storage/index.d.ts",
@@ -53,7 +57,8 @@
     "derived",
     "effect",
     "typescript",
-    "react"
+    "react",
+    "solid"
   ],
   "scripts": {
     "build": "tsc",
@@ -63,17 +68,27 @@
     "docs:build": "pnpm ldocs build"
   },
   "peerDependencies": {
-    "react": ">=18.0.0"
+    "react": ">=18.0.0",
+    "solid-js": "^1.8.0 || ^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@lickle/docs": "0.0.0-dev.20",
-    "@types/react": "18.3.1",
-    "fake-indexeddb": "^6.2.5",
-    "jsr": "^0.14.3",
-    "prettier": "^3.8.3",
-    "react": "^18.0.0",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.7"
+    "@types/react": "19.3.3",
+    "fake-indexeddb": "^6.2.9",
+    "jsr": "^0.16.1",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "solid-js": "^2.0.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "prettier": {
     "semi": false,

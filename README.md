@@ -349,6 +349,41 @@ function Counter() {
 
 ---
 
+## Solid
+
+```tsx
+import { useStore, useSignal } from '@lickle/state/solid'
+```
+
+Same API as the React bindings, but each returns a Solid `Accessor`. Subscriptions are released when the owning component or root is disposed. Supports Solid 1.8+ and 2.x.
+
+```tsx
+import { atom } from '@lickle/state/atom'
+import { signal, memo } from '@lickle/state/signal'
+import { useStore, useSignal } from '@lickle/state/solid'
+
+const count = atom(0)
+const user = atom({ name: 'Alice', age: 30 })
+
+function Counter() {
+  const n = useStore(count)
+  const name = useStore(user, (u) => u.name) // updates only when the name changes
+  return <button onClick={() => count.set(n() + 1)}>{name()}: {n()}</button>
+}
+
+const total = signal(0)
+const doubled = memo(() => total.get() * 2)
+
+function Doubled() {
+  const d = useSignal(doubled) // or a getter: useSignal(() => total.get() * 2)
+  return <span>{d()}</span>
+}
+```
+
+`react` and `solid-js` are both optional peer dependencies — install only the one you use.
+
+---
+
 ## Signals
 
 The `@lickle/state/signal` sub-path exports auto-tracked reactive signals — a push-pull model where reading a value inside an `effect` or `memo` automatically subscribes it.
