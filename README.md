@@ -357,6 +357,8 @@ import { useStore, useSignal } from '@lickle/state/solid'
 
 Same API as the React bindings, but each returns a Solid `Accessor`. Subscriptions are released when the owning component or root is disposed. Supports Solid 1.8+ and 2.x.
 
+`useStore` also accepts an accessor of an atom, e.g. `useStore(() => props.atom)`. When it yields a different atom, the old subscription is dropped and the new one is followed.
+
 ```tsx
 import { atom } from '@lickle/state/atom'
 import { signal, memo } from '@lickle/state/signal'

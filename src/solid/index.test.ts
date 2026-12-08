@@ -1,5 +1,5 @@
 import { test, expect, describe } from 'vitest'
-import { createRoot, createMemo, flush } from 'solid-js'
+import { createRoot, createMemo, createSignal, flush } from 'solid-js'
 import { atom } from '../atom/index.ts'
 import { signal, memo } from '../signal/index.ts'
 import { useStore, useSignal } from './index.ts'
@@ -61,6 +61,57 @@ describe('useStore', () => {
     })
     // after dispose, setting must not throw or leak into a disposed signal
     count.set(1)
+  })
+})
+
+describe('useStore with an atom accessor', () => {
+  test('follows the current atom and resubscribes on change', () => {
+    const a = atom(1)
+    const b = atom(10)
+    let aSubs = 0
+    const trackedA = { get: a.get, sub: (cb: () => void) => (aSubs++, a.sub(cb)) }
+    const { v, setSource, dispose } = createRoot((dispose) => {
+      const [source, setSource] = createSignal<typeof a | typeof trackedA>(trackedA)
+      return { v: useStore(source, (n) => n * 2), setSource, dispose }
+    })
+    expect(v()).toBe(2)
+    a.set(2)
+    flush()
+    expect(v()).toBe(4)
+
+    setSource(b)
+    flush()
+    expect(v()).toBe(20)
+    b.set(11)
+    flush()
+    expect(v()).toBe(22)
+
+    // old atom no longer drives the value
+    a.set(100)
+    flush()
+    expect(v()).toBe(22)
+    expect(aSubs).toBe(1)
+    dispose()
+  })
+
+  test('releases the subscription on dispose', () => {
+    const a = atom(0)
+    let live = 0
+    const tracked = {
+      get: a.get,
+      sub: (cb: () => void) => {
+        live++
+        const off = a.sub(cb)
+        return () => (live--, off())
+      },
+    }
+    createRoot((dispose) => {
+      const v = useStore(() => tracked)
+      v()
+      expect(live).toBe(1)
+      dispose()
+    })
+    expect(live).toBe(0)
   })
 })
 

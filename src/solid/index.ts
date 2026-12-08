@@ -24,7 +24,7 @@
  * ```
  */
 
-import { createSignal, onCleanup, type Accessor } from 'solid-js'
+import { createMemo, createSignal, onCleanup, type Accessor } from 'solid-js'
 import { effect, type ReadableSignal } from '../signal/index.ts'
 import type { ReadableAtom } from '../atom/index.ts'
 
@@ -35,16 +35,19 @@ import type { ReadableAtom } from '../atom/index.ts'
 type Box<T> = { v: T }
 
 const boxed = <T>(init: T, eq: (a: T, b: T) => boolean) => {
-  const [get, set] = createSignal<Box<T>>(
-    { v: init },
-    { equals: (a, b) => eq(a.v, b.v), ownedWrite: true } as { equals: (a: Box<T>, b: Box<T>) => boolean },
-  )
+  const [get, set] = createSignal<Box<T>>({ v: init }, { equals: (a, b) => eq(a.v, b.v), ownedWrite: true } as {
+    equals: (a: Box<T>, b: Box<T>) => boolean
+  })
   return [() => get().v, (v: T) => void set(() => ({ v }))] as const
 }
 
 /**
  * Subscribe to a {@link ReadableAtom} and return a Solid accessor of the
  * selected value.
+ *
+ * `atom` may also be an accessor returning an atom (e.g. `() => props.atom`);
+ * when it yields a different atom the old subscription is released and the
+ * new atom is subscribed.
  *
  * `selector` maps the atom's value to the slice you care about. `eq` controls
  * when a new selected value is considered different (default `===`), so
@@ -60,15 +63,27 @@ const boxed = <T>(init: T, eq: (a: T, b: T) => boolean) => {
  *
  * // with custom equality
  * const ids = useStore(listAtom, (l) => l.map((x) => x.id), shallowEqual)
+ *
+ * // reactive atom source — follows prop changes
+ * const value = useStore(() => props.atom)
  * ```
  *
  * @group Hooks
  */
 export const useStore = <A, B = A>(
-  atom: ReadableAtom<A>,
+  atom: ReadableAtom<A> | Accessor<ReadableAtom<A>>,
   selector: (value: A) => B = DEFAULT_SELECTOR,
   eq: (a: B, b: B) => boolean = DEFAULT_EQ,
 ): Accessor<B> => {
+  if (typeof atom !== 'function') return subscribe(atom, selector, eq)
+  // Re-runs when the accessor yields a new atom; onCleanup drops the previous
+  // subscription. createMemo (unlike createEffect) has the same shape in
+  // Solid 1 and 2.
+  const current = createMemo(() => subscribe(atom(), selector, eq))
+  return () => current()()
+}
+
+const subscribe = <A, B>(atom: ReadableAtom<A>, selector: (value: A) => B, eq: (a: B, b: B) => boolean) => {
   const [get, set] = boxed(selector(atom.get()), eq)
   onCleanup(atom.sub(() => set(selector(atom.get()))))
   return get
