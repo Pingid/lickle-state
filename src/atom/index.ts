@@ -4,7 +4,7 @@
  * A tiny, type-safe reactive state library.
  *
  * State lives in {@link atom | atoms}. Derived values compose from atoms with
- * {@link derive} and {@link select}. Side effects attach with {@link effect}
+ * {@link derive}, {@link chain}, and {@link select}. Side effects attach with {@link effect}
  * and {@link onMount}. The React integration lives in `@lickle/state/react`.
  *
  * @example
@@ -165,6 +165,100 @@ export const derive = <R, const A extends ReadableAtom<any>[]>(
   }
 
   return $derived
+}
+
+/**
+ * Derive a read-only atom from one or more source atoms where `compute` returns
+ * an inner {@link ReadableAtom}. The chained atom tracks both the outer sources
+ * and whichever inner atom is currently returned, switching its inner
+ * subscription whenever `compute` yields a different atom.
+ *
+ * Like {@link derive}, it subscribes lazily (only while it has at least one
+ * subscriber itself) and suppresses notifications when the resulting value is
+ * unchanged (per `eq`, defaulting to `===`).
+ *
+ * @example
+ * ```ts
+ * const a = atom(1)
+ * const b = atom(2)
+ * const pickA = atom(true)
+ * const active = chain([pickA], (flag) => (flag ? a : b))
+ * active.get() // 1
+ * a.set(10)
+ * active.get() // 10
+ * pickA.set(false)
+ * active.get() // 2
+ * ```
+ *
+ * @group Atoms
+ */
+export const chain = <R, const A extends ReadableAtom<any>[]>(
+  items: A,
+  compute: (...args: { [K in keyof A]: InferRead<A[K]> }) => ReadableAtom<R>,
+  eq: (a: R, b: R) => boolean = (a, b) => a === b,
+): ReadableAtom<R> => {
+  const listeners = new Set<() => void>()
+  let cached: { value: R } | null = null
+  let srcUnsubs: (() => void)[] = []
+  let inner: ReadableAtom<R> | null = null
+  let innerUnsub: (() => void) | null = null
+
+  const recompute = () => compute(...(items.map((a) => a.get()) as any))
+
+  const notify = (next: R) => {
+    if (cached && eq(cached.value, next)) return
+    cached = { value: next }
+    for (const l of [...listeners]) l()
+  }
+
+  const onInnerChange = () => {
+    if (inner) notify(inner.get())
+  }
+
+  const syncInner = () => {
+    const nextInner = recompute()
+    if (nextInner !== inner) {
+      innerUnsub?.()
+      inner = nextInner
+      innerUnsub = nextInner.sub(onInnerChange)
+    }
+    return nextInner.get()
+  }
+
+  const onOuterChange = () => notify(syncInner())
+
+  const $chained = {
+    lc: 0,
+    get: () => {
+      if ($chained.lc === 0 || !cached) return recompute().get()
+      return cached.value
+    },
+    sub: (callback: () => void) => {
+      if ($chained.lc === 0) {
+        srcUnsubs = items.map((a) => a.sub(onOuterChange))
+        cached = { value: syncInner() }
+      }
+      $chained.lc++
+      listeners.add(callback)
+      let active = true
+      return () => {
+        if (!active) return
+        active = false
+        listeners.delete(callback)
+        $chained.lc--
+        if ($chained.lc === 0) {
+          srcUnsubs.forEach((u) => u())
+          srcUnsubs = []
+          innerUnsub?.()
+          innerUnsub = null
+          inner = null
+          cached = null
+        }
+      }
+    },
+  }
+
+  return $chained
 }
 
 /**

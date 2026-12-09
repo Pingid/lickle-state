@@ -150,6 +150,215 @@ describe('derive', () => {
   })
 })
 
+describe('chain', () => {
+  test('reads from the inner atom returned by compute', () => {
+    const a = A.atom(10)
+    const b = A.atom(20)
+    const pickA = A.atom(true)
+    const c = A.chain([pickA], (flag) => (flag ? a : b))
+    expect(c.get()).toBe(10)
+    pickA.set(false)
+    expect(c.get()).toBe(20)
+  })
+
+  test('computes from multiple source atoms', () => {
+    const x = A.atom(1)
+    const y = A.atom(2)
+    const even = A.atom('even')
+    const odd = A.atom('odd')
+    const c = A.chain([x, y], (a, b) => ((a + b) % 2 === 0 ? even : odd))
+    expect(c.get()).toBe('odd')
+    x.set(2)
+    expect(c.get()).toBe('even')
+  })
+
+  test('updates when the active inner atom changes', () => {
+    const a = A.atom(1)
+    const b = A.atom(2)
+    const pickA = A.atom(true)
+    const c = A.chain([pickA], (flag) => (flag ? a : b))
+    const fn = vi.fn()
+    const unsub = c.sub(fn)
+
+    a.set(5)
+    expect(c.get()).toBe(5)
+    expect(fn).toHaveBeenCalledTimes(1)
+
+    // Inactive inner atom changes do not trigger notifications
+    b.set(99)
+    expect(c.get()).toBe(5)
+    expect(fn).toHaveBeenCalledTimes(1)
+    unsub()
+  })
+
+  test('switches inner subscription when source changes', () => {
+    const a = A.atom(1)
+    const b = A.atom(2)
+    const pickA = A.atom(true)
+    const c = A.chain([pickA], (flag) => (flag ? a : b))
+    const fn = vi.fn()
+    const unsub = c.sub(fn)
+
+    expect(a.lc).toBe(1)
+    expect(b.lc).toBe(0)
+
+    pickA.set(false)
+    expect(c.get()).toBe(2)
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(a.lc).toBe(0)
+    expect(b.lc).toBe(1)
+
+    // Old inner atom no longer notifies
+    a.set(100)
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(c.get()).toBe(2)
+
+    // New inner atom notifies
+    b.set(200)
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(c.get()).toBe(200)
+
+    unsub()
+    expect(b.lc).toBe(0)
+  })
+
+  test('preserves inner subscription when compute returns the same atom', () => {
+    const shared = A.atom(10)
+    const cleanup = vi.fn()
+    const mount = vi.fn(() => cleanup)
+    A.onMount(shared, mount)
+
+    const b = A.atom(20)
+    const count = A.atom(1)
+    const c = A.chain([count], (n) => (n > 0 ? shared : b))
+    const fn = vi.fn()
+    const unsub = c.sub(fn)
+
+    expect(mount).toHaveBeenCalledTimes(1)
+    count.set(2) // still returns `shared`
+    expect(cleanup).not.toHaveBeenCalled()
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(fn).not.toHaveBeenCalled()
+
+    unsub()
+    expect(cleanup).toHaveBeenCalledTimes(1)
+  })
+
+  test('skips notification when eq returns true on inner change or atom switch', () => {
+    const a = A.atom({ x: 1 })
+    const b = A.atom({ x: 1 })
+    const pickA = A.atom(true)
+    const c = A.chain(
+      [pickA],
+      (flag) => (flag ? a : b),
+      (prev, next) => prev.x === next.x,
+    )
+    const fn = vi.fn()
+    const unsub = c.sub(fn)
+
+    // Switch to `b`, whose x is also 1
+    pickA.set(false)
+    expect(fn).not.toHaveBeenCalled()
+
+    // Update `b` to another object with x === 1
+    b.set({ x: 1 })
+    expect(fn).not.toHaveBeenCalled()
+
+    // Update `b` to x === 2
+    b.set({ x: 2 })
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(c.get()).toEqual({ x: 2 })
+    unsub()
+  })
+
+  test('does not subscribe to sources or inner atom until it has a subscriber', () => {
+    const a = A.atom(1)
+    const pick = A.atom(true)
+    const c = A.chain([pick], () => a)
+    expect(pick.lc).toBe(0)
+    expect(a.lc).toBe(0)
+    expect(c.get()).toBe(1)
+    expect(pick.lc).toBe(0)
+    expect(a.lc).toBe(0)
+  })
+
+  test('unsubscribes from sources and inner atom when last subscriber leaves', () => {
+    const a = A.atom(1)
+    const pick = A.atom(true)
+    const c = A.chain([pick], () => a)
+    const u1 = c.sub(() => {})
+    const u2 = c.sub(() => {})
+    expect(pick.lc).toBe(1)
+    expect(a.lc).toBe(1)
+    u1()
+    expect(pick.lc).toBe(1)
+    expect(a.lc).toBe(1)
+    u2()
+    expect(pick.lc).toBe(0)
+    expect(a.lc).toBe(0)
+  })
+
+  test('get without subscribers always recomputes fresh', () => {
+    let calls = 0
+    const inner = A.atom(7)
+    const a = A.atom(0)
+    const c = A.chain([a], () => {
+      calls++
+      return inner
+    })
+    expect(c.get()).toBe(7)
+    expect(c.get()).toBe(7)
+    expect(calls).toBe(2)
+  })
+
+  test('get with subscribers returns cached value without recomputing', () => {
+    let calls = 0
+    const inner = A.atom(7)
+    const a = A.atom(0)
+    const c = A.chain([a], () => {
+      calls++
+      return inner
+    })
+    const unsub = c.sub(() => {})
+    expect(c.get()).toBe(7)
+    expect(c.get()).toBe(7)
+    expect(calls).toBe(1)
+    inner.set(8)
+    expect(c.get()).toBe(8)
+    expect(calls).toBe(1) // inner update does not re-run outer compute
+    unsub()
+  })
+
+  test('composes with derived inner atoms', () => {
+    const base = A.atom(2)
+    const mult = A.atom(3)
+    const add = A.derive([base], (n) => n + 10)
+    const prod = A.derive([base, mult], (n, m) => n * m)
+    const mode = A.atom<'add' | 'prod'>('add')
+
+    const c = A.chain([mode], (m) => (m === 'add' ? add : prod))
+    const fn = vi.fn()
+    const unsub = c.sub(fn)
+
+    expect(c.get()).toBe(12)
+    base.set(4)
+    expect(c.get()).toBe(14)
+    expect(fn).toHaveBeenCalledTimes(1)
+
+    mode.set('prod')
+    expect(c.get()).toBe(12)
+    expect(fn).toHaveBeenCalledTimes(2)
+
+    mult.set(5)
+    expect(c.get()).toBe(20)
+    expect(fn).toHaveBeenCalledTimes(3)
+
+    unsub()
+    expect(base.lc).toBe(0)
+    expect(mult.lc).toBe(0)
+  })
+})
+
 describe('select', () => {
   test('applies a selector to the source', () => {
     const a = A.atom({ x: 1, y: 2 })

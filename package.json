@@ -1,6 +1,6 @@
 {
   "name": "@lickle/state",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "A tiny, type-safe reactive state library",
   "author": "Dan Beaven <dm.beaven@gmail.com>",
   "repository": {

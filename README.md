@@ -91,7 +91,7 @@ export const count = readonly(_count) // no .set on the public surface
 **`derive`** computes a value from one or more source atoms. It subscribes lazily (only while it has its own subscribers) and skips notifications when the computed value is unchanged.
 
 ```ts
-import { atom, derive, select } from '@lickle/state/atom'
+import { atom, derive, chain, select } from '@lickle/state/atom'
 
 const a = atom(2)
 const b = atom(3)
@@ -99,6 +99,16 @@ const sum = derive([a, b], (x, y) => x + y)
 sum.get() // 5
 a.set(10)
 sum.get() // 13
+```
+
+**`chain`** is like `derive`, except `compute` returns a `ReadableAtom` — it tracks both the source atoms and whichever inner atom is currently active, switching subscriptions automatically:
+
+```ts
+const pickA = atom(true)
+const active = chain([pickA], (flag) => (flag ? a : b))
+active.get() // 10
+pickA.set(false)
+active.get() // 3
 ```
 
 **`select`** is the single-source shorthand with an optional equality check:
