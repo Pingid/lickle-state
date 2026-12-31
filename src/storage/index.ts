@@ -104,7 +104,7 @@ export type AnyStorage = SyncStorage<any> | AsyncStorage<any>
 type SyncStorageOptions<T extends TypeMap = TypeMap> = {
   fallback?: SyncStorage<T>
   serialize?: (value: T[keyof T], key: keyof T) => string
-  deserialize?: (value: string, key: keyof T) => T[keyof T]
+  deserialize?: (value: string, key: keyof T) => T[keyof T] | undefined
 }
 
 /**
@@ -446,7 +446,14 @@ export function serialized(a: any, b?: any, c?: any) {
 }
 
 const defaultSerializer = (value: any) => JSON.stringify({ value })
-const defaultDeserializer = (value: string) => JSON.parse(value).value
+const defaultDeserializer = (value: string) => {
+  try {
+    JSON.parse(value).value
+  } catch (e) {
+    console.error(e, { value })
+    return undefined
+  }
+}
 
 /**
  * An {@link AsyncStorage} that also exposes its IndexedDB database and object
